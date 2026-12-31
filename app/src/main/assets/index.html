@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SO2 NEXT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:#000;color:#fff;font-family:sans-serif}
+h1{margin:4px 0 12px;font-style:italic;letter-spacing:1px;border-bottom:2px solid #9333ea;padding-bottom:8px}
+input,select,button{font:inherit;color:#fff;background:#15101f;border:1px solid #4c2a75;border-radius:4px;padding:11px}
+input,select{width:100%;margin-bottom:8px}
+.row{display:flex;gap:6px;margin:8px 0}
+.row>*{flex:1;min-width:0}
+button.active{background:#9333ea}
+canvas{display:block;width:100%;aspect-ratio:4/3;border:1px solid #9333ea;touch-action:none}
+</style>
+</head>
+<body>
+<h1>SO2 NEXT</h1>
+<input id="name" value="Новая тактика" maxlength="40" aria-label="Название тактики">
+<select id="map" aria-label="Карта"><option>Пользовательская карта</option><option>Sandstone</option><option>Rust</option><option>Dune</option><option>Province</option><option>Zone 9</option></select>
+<div class="row" id="tools">
+<button class="active" data-t="draw">Линия</button><button data-t="A">Игрок A</button><button data-t="B">Игрок B</button><button data-t="erase">Ластик</button>
+</div>
+<canvas id="board"></canvas>
+<div class="row"><button onclick="undo()">Отменить</button><button onclick="clearBoard()">Очистить</button></div>
+<div class="row"><button onclick="save()">Сохранить</button><button onclick="png()">В PNG</button></div>
+<select id="list"></select>
+<div class="row"><button onclick="openT()">Открыть</button><button onclick="removeT()">Удалить</button></div>
+<p id="msg" role="status"></p>
+<script>
+const $=id=>document.getElementById(id),c=$('board'),x=c.getContext('2d');
+c.width=800;c.height=600;
+let tool='draw',s={markers:[],lines:[]},hist=[],line=null;
+const copy=()=>JSON.stringify(s);
+const say=t=>$('msg').textContent=t;
+function push(){hist.push(copy());if(hist.length>30)hist.shift()}
+function path(pts){x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x*800,p.y*600):x.moveTo(p.x*800,p.y*600));x.stroke()}
+function render(){
+ x.fillStyle='#0d0914';x.fillRect(0,0,800,600);
+ x.strokeStyle='#241736';x.lineWidth=1;
+ for(let i=0;i<=800;i+=50)path([{x:i/800,y:0},{x:i/800,y:1}]);
+ for(let i=0;i<=600;i+=50)path([{x:0,y:i/600},{x:1,y:i/600}]);
+ x.strokeStyle='#c084fc';x.lineWidth=6;x.lineCap=x.lineJoin='round';
+ s.lines.forEach(l=>path(l.points));
+ if(line)path(line.points);
+ x.font='bold 22px sans-serif';x.textAlign='center';x.textBaseline='middle';
+ s.markers.forEach(m=>{
+  x.beginPath();x.arc(m.x*800,m.y*600,24,0,7);
+  x.fillStyle=m.label==='A'?'#398bff':'#ef4545';x.fill();
+  x.fillStyle='#fff';x.fillText(m.label,m.x*800,m.y*600);
+ });
+}
+$('tools').onclick=e=>{
+ if(!e.target.dataset.t)return;
+ tool=e.target.dataset.t;
+ for(const b of $('tools').children)b.classList.toggle('active',b===e.target);
+};
+function pos(e){const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}}
+const near=(a,p)=>Math.hypot((a.x-p.x)*800,(a.y-p.y)*600)<30;
+c.onpointerdown=e=>{
+ c.setPointerCapture(e.pointerId);
+ const p=pos(e);
+ if(tool==='draw')line={points:[p]};
+ else if(tool==='erase'){
+  const m=s.markers.filter(a=>!near(a,p)),l=s.lines.filter(a=>!a.points.some(q=>near(q,p)));
+  if(m.length<s.markers.length||l.length<s.lines.length){push();s={markers:m,lines:l}}
+ }else{push();s.markers.push({...p,label:tool})}
+ render();
+};
+c.onpointermove=e=>{if(line){line.points.push(pos(e));render()}};
+c.onpointerup=c.onpointercancel=()=>{
+ if(line&&line.points.length>1){push();s.lines.push(line)}
+ line=null;render();
+};
+function undo(){if(hist.length){s=JSON.parse(hist.pop());render()}}
+function clearBoard(){if(confirm('Очистить поле?')){push();s={markers:[],lines:[]};render()}}
+const all=()=>JSON.parse(localStorage.getItem('so2tactics')||'[]');
+function store(a){localStorage.setItem('so2tactics',JSON.stringify(a));refresh()}
+function refresh(){
+ $('list').replaceChildren(new Option('Сохранённые тактики',''),...all().map((t,i)=>new Option(t.name+' ('+t.map+')',i)));
+}
+function save(){
+ const name=$('name').value.trim(),a=all();
+ if(!name)return say('Введи название тактики');
+ const i=a.findIndex(t=>t.name===name);
+ if(i>=0&&!confirm('Заменить тактику с этим названием?'))return;
+ a[i<0?a.length:i]={name,map:$('map').value,...s};
+ store(a);say('Сохранено');
+}
+function openT(){
+ const t=all()[$('list').value];
+ if(!t)return say('Сначала выбери тактику');
+ push();s=JSON.parse(JSON.stringify({markers:t.markers,lines:t.lines}));
+ $('name').value=t.name;$('map').value=t.map;render();say('Открыто');
+}
+function removeT(){
+ const i=$('list').value;
+ if(i===''||!confirm('Удалить тактику?'))return;
+ const a=all();a.splice(i,1);store(a);say('Удалено');
+}
+function png(){
+ const ok=window.Android&&Android.savePng(c.toDataURL().split(',')[1]);
+ say(ok?'Картинка сохранена в галерею':'Не удалось сохранить картинку');
+}
+render();refresh();
+</script>
+</body>
+</html>
