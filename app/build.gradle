@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace 'com.so2next.lab'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.so2next.lab'
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+    }
+}
